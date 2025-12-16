@@ -1,0 +1,190 @@
+---
+- hosts: servers
+  become: yes
+
+  tasks:
+  - name: Deploy postgres (Altlinux)
+    when: ansible_distribution == 'Altlinux'
+    block:
+    - name: Install postgres17 (Altlinux)
+      shell: 'apt-get update && apt-get install -y postgresql17-server python3-module-psycopg2'
+
+    - name: Check if DB folder already exists (Altlinux)
+      stat:
+        path: /var/lib/pgsql/data/pg_hba.conf
+      register: stat_result
+
+    - name: Initdb postgres (Altlinux)
+      shell: '/etc/init.d/postgresql initdb'
+      when: not stat_result.stat.exists
+
+    - name: Allow remote connections (Altlinux)
+      shell: sed -i "s/#listen_addresses = 'localhost'/listen_addresses = '*'/" /var/lib/pgsql/data/postgresql.conf
+
+    - name: Start and enable postgres (Altlinux)
+      service:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - block:
+      - name: Create student database (Altlinux)
+        postgresql_db:
+          state: present
+          name: student
+
+      - name: Create student user (Altlinux)
+        postgresql_user:
+          state: present
+          name: student
+          password: "{{ lookup('env','POSTGRES_STUDENT_PASSWORD') }}"
+        environment:
+          PGOPTIONS: "-c password_encryption=scram-sha-256"
+
+      - name: Grant student user access to student db (Altlinux)
+        postgresql_privs:
+          type: database
+          database: student
+          roles: student
+          grant_option: no
+          privs: all
+
+      - name: Allow connection for the student user (Altlinux)
+        postgresql_pg_hba:
+          dest: "/var/lib/pgsql/data/pg_hba.conf"
+          contype: host
+          databases: student
+          users: student
+          source: '{{ second_srv_addr }}/32'
+          method: scram-sha-256
+          create: true
+      
+      become: yes
+      become_user: postgres
+
+  - name: Deploy postgres (Astra Linux)
+    when: ansible_distribution == 'Astra Linux'
+    block:
+    - name: Install postgresql-15 (Astra Linux)
+      apt:
+        name:
+        - postgresql-15
+        - python3-psycopg2
+        state: present
+        update_cache: yes
+
+    - name: Allow remote connections (Astra Linux)
+      shell: sed -i "s/#listen_addresses = 'localhost'/listen_addresses = '*'/" /etc/postgresql/15/main/postgresql.conf
+
+    - block:
+      - name: Create student database (Astra Linux)
+        postgresql_db:
+          state: present
+          name: student
+
+      - name: Create student user (Astra Linux)
+        postgresql_user:
+          state: present
+          name: student
+          password: "{{ lookup('env','POSTGRES_STUDENT_PASSWORD') }}"
+        environment:
+          PGOPTIONS: "-c password_encryption=scram-sha-256"
+
+      - name: Grant student user access to student db (Astra Linux)
+        postgresql_privs:
+          type: database
+          database: student
+          roles: student
+          grant_option: no
+          privs: all
+
+      - name: Allow connection for the student user (Astra Linux)
+        postgresql_pg_hba:
+          dest: "/etc/postgresql/15/main/pg_hba.conf"
+          contype: host
+          databases: student
+          users: student
+          source: '{{ second_srv_addr }}/32'
+          method: scram-sha-256
+          create: true
+
+      become: yes
+      become_user: postgres
+
+  - name: Deploy postgres (RED)
+    when: ansible_distribution == 'RED'
+    block:
+    - name: Install postgres-server (RED)
+      dnf: 
+        name:
+        - postgresql
+        - postgresql-server
+        - python3-psycopg2
+        state: present
+        update_cache: yes
+    
+    - name: Check if DB folder already exists (RED)
+      stat:
+        path: /var/lib/pgsql/data/pg_hba.conf
+      register: stat_result
+
+    - name: Initdb postgres (RED)
+      shell: '/usr/bin/postgresql-setup --initdb'
+      when: not stat_result.stat.exists
+    
+    - name: Allow remote connections (RED)
+      shell: sed -i "s/#listen_addresses = 'localhost'/listen_addresses = '*'/" /var/lib/pgsql/data/postgresql.conf
+
+    - name: Enable postgresql on firewall (RED)
+      ansible.posix.firewalld:
+        service: postgresql
+        state: enabled
+        permanent: true
+        immediate: true
+        offline: true
+    
+    - name: Start and enable postgres (RED)
+      service:
+        name: postgresql
+        state: started
+        enabled: true
+    
+    - block:
+      - name: Create student database (RED)
+        postgresql_db:
+          state: present
+          name: student
+
+      - name: Create student user (RED)
+        postgresql_user:
+          state: present
+          name: student
+          password: "{{ lookup('env','POSTGRES_STUDENT_PASSWORD') }}"
+        environment:
+          PGOPTIONS: "-c password_encryption=scram-sha-256"
+
+      - name: Grant student user access to student db (RED)
+        postgresql_privs:
+          type: database
+          database: student
+          roles: student
+          grant_option: no
+          privs: all
+
+      - name: Allow connection for the student user (RED)
+        postgresql_pg_hba:
+          dest: "/var/lib/pgsql/data/pg_hba.conf"
+          contype: host
+          databases: student
+          users: student
+          source: '{{ second_srv_addr }}/32'
+          method: scram-sha-256
+          create: true
+      
+      become: yes
+      become_user: postgres
+
+  - name: Restart postgres
+    service:
+      name: postgresql
+      state: restarted

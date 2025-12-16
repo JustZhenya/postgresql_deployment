@@ -1,0 +1,36 @@
+---
+- hosts: servers
+  become: yes
+
+  tasks:
+  - name: Add an Ethernet connection with static IP configuration
+    community.general.nmcli:
+      conn_name: my-eth1
+      ifname: ens19
+      type: ethernet
+      ip4: '{{ ip_addr }}/24'
+      gw4: 192.168.1.1
+      dns4:
+        - 172.18.128.2
+        - 172.18.128.3
+      state: present
+      conn_reload: true
+
+  - name: Get NetworkManager device status using nmcli command
+    ansible.builtin.command: nmcli -t -f DEVICE,CONNECTION dev status
+    register: nmcli_dev_status_output
+    changed_when: false
+
+  - name: Parse output and find connection name
+    ansible.builtin.set_fact:
+      old_connection_name: "{{ nmcli_dev_status_output.stdout_lines | select('search', '^' + ansible_default_ipv4.interface + ':') | map('split', ':') | map('last') | first | default('Connection not found') }}"
+
+  - name: Display the found connection name
+    ansible.builtin.debug:
+      var: old_connection_name
+
+  - name: Remove old connection default route
+    ansible.builtin.shell: 'nmcli c mod "{{ old_connection_name }}" ipv4.never-default yes'
+
+  - name: Reconnect old connection
+    ansible.builtin.shell: 'nmcli c down "{{ old_connection_name }}" && nmcli c up "{{ old_connection_name }}"'

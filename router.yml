@@ -1,0 +1,64 @@
+---
+- hosts: servers
+  become: yes
+
+  tasks:
+  - name: Install iptables (Altlinux)
+    when: ansible_distribution == 'Altlinux'
+    shell: 'apt-get update && apt-get install -y iptables'
+
+  - name: Install iptables (Astra Linux)
+    when: ansible_distribution == 'Astra Linux'
+    apt:
+      name:
+      - iptables
+      - iptables-persistent
+      state: present
+      update_cache: yes
+
+  - name: Install iptables (RED)
+    when: ansible_distribution == 'RED'
+    dnf:
+      name:
+      - iptables
+      - iptables-services
+      state: present
+      update_cache: yes
+
+  - name: Add an Ethernet connection with static IP configuration
+    community.general.nmcli:
+      conn_name: my-eth1
+      ifname: ens19
+      type: ethernet
+      ip4: 192.168.1.1/24
+      state: present
+      conn_reload: true
+
+  - name: Insert a rule
+    ansible.builtin.iptables:
+      table: nat
+      chain: POSTROUTING
+      source: '192.168.1.0/24'
+      out_interface: 'ens18'
+      jump: MASQUERADE
+
+  - name: Save iptables (Altlinux and RED)
+    when: ansible_distribution == 'Altlinux' or ansible_distribution == 'RED'
+    ansible.builtin.shell: 'iptables-save > /etc/sysconfig/iptables'
+
+  - name: Save iptables (Astra Linux)
+    when: ansible_distribution == 'Astra Linux'
+    ansible.builtin.shell: 'iptables-save > /etc/iptables/rules.v4'
+
+  - name: Enable and start iptables
+    ansible.builtin.service:
+      name: iptables
+      enabled: yes
+      state: started
+
+  - name: Allow routing
+    ansible.posix.sysctl:
+      name: net.ipv4.ip_forward
+      value: 1
+      sysctl_file: /etc/sysctl.d/ip_forward.conf
+      reload: true
